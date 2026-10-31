@@ -2,6 +2,303 @@
 
 Ниже — целые, самодостаточные куски конфигурации. Узлы условные: замените имена и параметры на свои.
 
+## Все присваиваемые параметры
+
+Справка по полному набору полей. Каждый блок — одна группа со **всеми** ключами, которые она принимает; в комментариях указано значение по умолчанию и смысл. Блоки не обязаны загружаться вместе: `use` требует объявленного провайдера, а часть полей взаимоисключающая.
+
+Общий провайдер для блоков с `use`:
+
+```yaml
+proxy-providers:
+  airport:
+    type: http
+    url: "https://example.com/sub"
+    interval: 3600
+    path: ./providers/airport.yaml
+    health-check:
+      enable: false
+```
+
+### select
+
+```yaml
+proxy-groups:
+  - name: full-select
+    type: select
+
+    # источники узлов: нужен хотя бы один из proxies / use / include-all*
+    proxies:
+      - hk-1
+      - sg-1
+    use:
+      - airport
+    include-all: false            # true = include-all-proxies + include-all-providers
+    include-all-proxies: false    # все узлы из верхнеуровневой секции proxies:
+    include-all-providers: false  # все proxy-provider'ы
+
+    # фильтры (для провайдеров и для include-all-proxies)
+    filter: "HK|SG`JP"            # regexp2, несколько шаблонов через `
+    exclude-filter: "Expire"      # regexp2-исключение
+    exclude-type: "Direct|Compatible"  # типы адаптеров через |, без учёта регистра
+
+    # проверки
+    url: https://cp.cloudflare.com/generate_204  # по умолчанию https://www.gstatic.com/generate_204
+    interval: 0                   # сек; по умолчанию 0 — у select автотестов нет
+    timeout: 5000                 # мс, таймаут одной проверки
+    max-failed-times: 5           # ошибок подряд до внеплановой проверки
+    lazy: true                    # не проверять узлы без трафика
+    expected-status: "*"          # * | 204 | 200/302 | 200-400 | 200/204/401-429
+
+    # поведение
+    empty-fallback: COMPATIBLE    # прокси (не группа) на случай пустого списка
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    use-position:                 # вставить провайдера после N своих узлов
+      airport: 1
+
+    # только select
+    default-selected: hk-1        # пусто или нет такого имени → первый узел
+```
+
+### url-test
+
+```yaml
+proxy-groups:
+  - name: full-urltest
+    type: url-test
+
+    proxies: [hk-1, sg-1]
+    use: [airport]
+    include-all: false
+    include-all-proxies: false
+    include-all-providers: false
+
+    filter: "HK|SG`JP"
+    exclude-filter: "Expire"
+    exclude-type: "Direct|Compatible"
+
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300                 # сек; по умолчанию 300
+    timeout: 5000                 # мс
+    max-failed-times: 5
+    lazy: true
+    expected-status: "*"
+
+    empty-fallback: COMPATIBLE
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    use-position:
+      airport: 1
+
+    # только url-test
+    tolerance: 0                  # мс; 0 — переключаться на любой более быстрый
+```
+
+### fallback
+
+```yaml
+proxy-groups:
+  - name: full-fallback
+    type: fallback
+
+    proxies: [hk-1, sg-1]         # порядок = приоритет
+    use: [airport]
+    include-all: false
+    include-all-proxies: false
+    include-all-providers: false
+
+    filter: "HK|SG`JP"
+    exclude-filter: "Expire"
+    exclude-type: "Direct|Compatible"
+
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300                 # сек; по умолчанию 300
+    timeout: 5000                 # мс
+    max-failed-times: 5
+    lazy: true
+    expected-status: "*"
+
+    empty-fallback: COMPATIBLE
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    use-position:
+      airport: 1
+
+    # своих параметров у fallback нет
+```
+
+### load-balance
+
+```yaml
+proxy-groups:
+  - name: full-balance
+    type: load-balance
+
+    proxies: [hk-1, sg-1]
+    use: [airport]
+    include-all: false
+    include-all-proxies: false
+    include-all-providers: false
+
+    filter: "HK|SG`JP"
+    exclude-filter: "Expire"
+    exclude-type: "Direct|Compatible"
+
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300                 # сек; по умолчанию 300
+    timeout: 5000                 # мс
+    max-failed-times: 5
+    lazy: true
+    expected-status: "*"
+
+    empty-fallback: COMPATIBLE
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    use-position:
+      airport: 1
+
+    # только load-balance
+    strategy: consistent-hashing  # consistent-hashing | round-robin | sticky-sessions
+    hash-key: ""                  # "" | in-user; только для consistent-hashing и sticky-sessions
+```
+
+### url-test-pool
+
+```yaml
+proxy-groups:
+  - name: full-pool
+    type: url-test-pool
+
+    proxies: [hk-1, sg-1]         # без вложенных групп
+    use: [airport]
+    include-all: false
+    include-all-proxies: false
+    include-all-providers: false
+
+    filter: "HK|SG`JP"
+    exclude-filter: "Expire"
+    exclude-type: "Direct|Compatible"
+
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300                 # сек; быстрая проверка пула, по умолчанию 300
+    timeout: 5000                 # мс, таймаут одной проверки
+    max-failed-times: 5
+    lazy: true
+    expected-status: "*"
+
+    empty-fallback: COMPATIBLE
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    # use-position не поддерживается
+
+    # только url-test-pool
+    pool-size: 10                 # по умолчанию 10
+    full-interval: 1800           # сек, по умолчанию 1800; не меньше interval
+    degraded-checks: 3            # по умолчанию 3; 0 — отключить досрочную пересборку
+    tolerance: 0                  # мс, по умолчанию 0
+    dial-timeout: 5000            # мс, по умолчанию 5000
+    dial-retry-limit: 10          # по умолчанию 10
+```
+
+### cascade
+
+```yaml
+proxy-groups:
+  - name: full-cascade
+    type: cascade
+
+    proxies: [hk-1, sg-1]         # можно вкладывать другие группы
+    use: [airport]
+    include-all: false
+    include-all-proxies: false
+    include-all-providers: false
+
+    filter: "HK|SG`JP"
+    exclude-filter: "Expire"
+    exclude-type: "Direct|Compatible"
+
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300                 # сек; период проверки окна, по умолчанию 300
+    timeout: 5000                 # мс
+    max-failed-times: 5
+    lazy: true
+    expected-status: "*"
+
+    empty-fallback: COMPATIBLE
+    disable-udp: false
+    hidden: false
+    icon: "https://example.com/icon.png"
+    # use-position не поддерживается
+
+    # только cascade
+    lookahead: 2                  # по умолчанию 2; сколько резервов держать проверенными
+    max-attempts: 3               # по умолчанию lookahead + 1
+    failed-cooldown: 30           # сек, по умолчанию 30; 0 — не понижать
+    dial-timeout: 5000            # мс, по умолчанию 5000
+    dial-retry-limit: 10          # по умолчанию 10
+```
+
+## Матрица применимости
+
+`+` — параметр поддерживается, `—` — нет. В скобках — значение по умолчанию.
+
+| Параметр | select | url-test | fallback | load-balance | url-test-pool | cascade |
+|---|---|---|---|---|---|---|
+| `name` | + | + | + | + | + | + |
+| `type` | + | + | + | + | + | + |
+| `proxies` | + | + | + | + | + (без групп) | + |
+| `use` | + | + | + | + | + | + |
+| `include-all` | + | + | + | + | + | + |
+| `include-all-proxies` | + | + | + | + | + | + |
+| `include-all-providers` | + | + | + | + | + | + |
+| `filter` | + | + | + | + | + | + |
+| `exclude-filter` | + | + | + | + | + | + |
+| `exclude-type` | + | + | + | + | + | + |
+| `url` | + | + | + | + | + | + |
+| `interval` | + (0) | + (300) | + (300) | + (300) | + (300) | + (300) |
+| `timeout` | + (5000) | + (5000) | + (5000) | + (5000) | + (5000) | + (5000) |
+| `max-failed-times` | + (5) | + (5) | + (5) | + (5) | + (5) | + (5) |
+| `lazy` | + (true) | + (true) | + (true) | + (true) | + (true) | + (true) |
+| `expected-status` | + (`*`) | + (`*`) | + (`*`) | + (`*`) | + (`*`) | + (`*`) |
+| `empty-fallback` | + (COMPATIBLE) | + | + | + | + | + |
+| `disable-udp` | + (false) | + (false) | + (false) | + (false) | + (false) | + (false) |
+| `hidden` | + (false) | + (false) | + (false) | + (false) | + (false) | + (false) |
+| `icon` | + | + | + | + | + | + |
+| `use-position` | + | + | + | + | — | — |
+| `default-selected` | + | — | — | — | — | — |
+| `tolerance` | — | + (0) | — | — | + (0) | — |
+| `strategy` | — | — | — | + (consistent-hashing) | — | — |
+| `hash-key` | — | — | — | + (`in-user`) | — | — |
+| `pool-size` | — | — | — | — | + (10) | — |
+| `full-interval` | — | — | — | — | + (1800) | — |
+| `degraded-checks` | — | — | — | — | + (3) | — |
+| `dial-timeout` | — | — | — | — | + (5000) | + (5000) |
+| `dial-retry-limit` | — | — | — | — | + (10) | + (10) |
+| `lookahead` | — | — | — | — | — | + (2) |
+| `max-attempts` | — | — | — | — | — | + (lookahead + 1) |
+| `failed-cooldown` | — | — | — | — | — | + (30) |
+
+Неизвестный для типа ключ не вызывает ошибку — декодер его молча игнорирует. Например, `tolerance` у `fallback` или `pool-size` у `url-test` просто не дадут эффекта. Поэтому сверяйтесь с матрицей, а не с тем, что конфиг загрузился.
+
+## Чего в группах нет
+
+Эти ключи на группе не работают и приводят к ошибке или сообщению в лог:
+
+| Ключ | Поведение |
+|---|---|
+| `type: relay` | ошибка: `The group [X] with relay type was removed, please using dialer-proxy instead` |
+| `routing-mark` | сообщение: `... was removed, please set it directly on the proxy instead` |
+| `interface-name` | сообщение: `... was removed, please set it directly on the proxy instead` |
+| `dialer-proxy` | сообщение: `... is not allowed, please set it directly on the proxy instead` |
+| `strategy: random` | ошибка `unsupported strategy: random` |
+| `hash-key: src-ip` | ошибка `unsupported hash-key: src-ip` |
+| `hash-key` у `round-robin` | ошибка `... round-robin does not hash` |
+
 ## 1. Без провайдеров: все типы групп
 
 ```yaml
