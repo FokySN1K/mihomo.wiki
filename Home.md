@@ -1,1 +1,108 @@
-Welcome to the mihomo wiki!
+# Прокси-группы mihomo
+
+Это вики форка **[FokySN1K/mihomo](https://github.com/FokySN1K/mihomo)** — форка [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo).
+
+Здесь разобраны все типы `proxy-groups`: за что они отвечают, как устроены внутри, какие параметры принимают и как их настраивать. Всё описание сверено с исходным кодом (`adapter/outboundgroup/`), а не с общими представлениями о Clash.
+
+## Типы групп
+
+| `type` | Что делает | Когда выбирать | Статус |
+|---|---|---|---|
+| [`select`](select) | узел выбирает пользователь вручную | главная группа, ручное управление | штатный |
+| [`url-test`](url-test) | автоматически самый быстрый узел по задержке | простой автовыбор | штатный |
+| [`fallback`](fallback) | первый живой узел в порядке `proxies` | приоритетный список | штатный |
+| [`load-balance`](load-balance) | распределяет соединения между узлами | много параллельных загрузок | штатный |
+| [`url-test-pool`](url-test-pool) | держит пул из N самых быстрых узлов, проверяя только его | много узлов, экономия на проверках | **только форк** |
+| [`cascade`](cascade) | приоритетный failover с окном `lookahead` и ретраями внутри соединения | длинный приоритетный список, дешёвый мониторинг | **только форк** |
+
+Тип `relay` удалён: группа с `type: relay` теперь возвращает ошибку `The group [X] with relay type was removed, please using dialer-proxy instead`. Цепочку прокси задавайте параметром `dialer-proxy` на самом прокси.
+
+## Что добавлено в этом форке
+
+- `type: url-test-pool` — пул из `pool-size` лучших узлов. Быстрые проверки тестируют только пул, полные — все узлы, и по ним пул пересобирается.
+- `type: cascade` — строгий приоритет с проверкой только текущего узла и следующих `lookahead` кандидатов; неудачные узлы временно понижаются; одна попытка соединения может перебрать несколько кандидатов.
+- `hash-key: in-user` у `load-balance` — привязка хеша к авторизованному пользователю входящего соединения, а не к адресу назначения.
+- `use-position` — позволяет вставить узлы proxy-provider'а между «своими» узлами группы.
+- `dial-timeout` / `dial-retry-limit` у `url-test-pool` и `cascade` — собственный бюджет соединения группы.
+
+Новые типы появились в ветках `Alpha` и `flclash-core`, начиная с `v1.0.2`. В апстриме `MetaCubeX/mihomo` их нет: конфиг с `url-test-pool`, `cascade`, `use-position` или `hash-key: in-user` там не загрузится.
+
+## Быстрый старт
+
+```yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - auto
+      - DIRECT
+
+  - name: auto
+    type: url-test
+    proxies:
+      - hk-1
+      - sg-1
+      - jp-1
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300
+    tolerance: 50
+```
+
+Правило направляет трафик в группу:
+
+```yaml
+rules:
+  - MATCH,Proxy
+```
+
+## Как читать эту вики
+
+1. [Общие параметры](Common-Options) — то, что работает у всех групп: `filter`, `use`, `interval`, `lazy`, `expected-status`, `empty-fallback` и так далее. Начинать стоит с этой страницы.
+2. Страница нужного типа — алгоритм выбора узла и специфичные параметры.
+3. [Готовые примеры](Examples) — целые конфиги: ручной, на провайдерах, многоуровневый.
+4. [Типичные ошибки](Troubleshooting) — сообщения при загрузке конфига и способы проверки.
+
+## Проверка конфига
+
+Перед перезапуском ядра проверяйте файл:
+
+```bash
+mihomo -t -f config.yaml
+```
+
+Флаг `-t` только парсит конфигурацию и завершает работу, ничего не запуская.
+
+## Управление через API
+
+При включённом `external-controller` группы доступны по REST API:
+
+```bash
+# все группы и узлы
+curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies
+
+# состояние одной группы: now, all, fixed, pool / active
+curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/Proxy
+
+# выбрать узел в группе
+curl -X PUT -H "Authorization: Bearer <secret>" \
+  -d '{"name":"hk-1"}' http://127.0.0.1:9090/proxies/Proxy
+
+# снять фиксацию и вернуть автовыбор
+curl -X DELETE -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
+
+# разовая проверка задержки
+curl -H "Authorization: Bearer <secret>" \
+  "http://127.0.0.1:9090/proxies/Proxy/delay?url=https://cp.cloudflare.com/generate_204&timeout=5000&expected=204"
+```
+
+## Оглавление
+
+- [Общие параметры](Common-Options)
+- [select — ручной выбор](select)
+- [url-test — самый быстрый узел](url-test)
+- [fallback — первый живой](fallback)
+- [load-balance — распределение нагрузки](load-balance)
+- [url-test-pool — пул быстрых узлов](url-test-pool)
+- [cascade — приоритетный failover](cascade)
+- [Примеры конфигов](Examples)
+- [Типичные ошибки](Troubleshooting)
