@@ -201,9 +201,10 @@ proxy-groups:
     full-interval: 1800           # сек, по умолчанию 1800; не меньше interval
     degraded-checks: 3            # по умолчанию 3; 0 — отключить досрочную пересборку
     tolerance: 0                  # мс, по умолчанию 0
-    dial-timeout: 5000            # мс, по умолчанию 5000
-    dial-retry-limit: 10          # по умолчанию 10
+    attempt-timeout: 0            # мс, по умолчанию 0 (выкл); 0 — не резать попытку
 ```
+
+`dial-timeout` и `dial-retry-limit` у `url-test-pool` и `cascade` **не действуют**: бюджет соединения задаёт туннель (5 секунд и до 10 повторов). Ключи принимаются ради старых профилей и сопровождаются записью в лог `ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its own dial budget`.
 
 ### cascade
 
@@ -239,13 +240,14 @@ proxy-groups:
     lookahead: 2                  # по умолчанию 2; сколько резервов держать проверенными
     max-attempts: 3               # по умолчанию lookahead + 1
     failed-cooldown: 30           # сек, по умолчанию 30; 0 — не понижать
-    dial-timeout: 5000            # мс, по умолчанию 5000
-    dial-retry-limit: 10          # по умолчанию 10
+    prefer-first: true            # по умолчанию true; возвращаться на первый живой кандидат
+    attempt-timeout: 0            # мс, по умолчанию 0 (выкл); сколько ждать одного кандидата
+    switch-grace: 5               # сек, по умолчанию 5; поблажка кандидату-группе, 0 — понижать сразу
 ```
 
 ## Матрица применимости
 
-`+` — параметр поддерживается, `—` — нет. В скобках — значение по умолчанию.
+`+` — параметр поддерживается, `—` — нет, `~` — принимается ради совместимости профиля, но ни на что не влияет. В скобках — значение по умолчанию.
 
 | Параметр | select | url-test | fallback | load-balance | url-test-pool | cascade |
 |---|---|---|---|---|---|---|
@@ -277,11 +279,14 @@ proxy-groups:
 | `pool-size` | — | — | — | — | + (10) | — |
 | `full-interval` | — | — | — | — | + (1800) | — |
 | `degraded-checks` | — | — | — | — | + (3) | — |
-| `dial-timeout` | — | — | — | — | + (5000) | + (5000) |
-| `dial-retry-limit` | — | — | — | — | + (10) | + (10) |
+| `attempt-timeout` | — | — | — | — | + (0) | + (0) |
+| `dial-timeout` | — | — | — | — | ~ | ~ |
+| `dial-retry-limit` | — | — | — | — | ~ | ~ |
 | `lookahead` | — | — | — | — | — | + (2) |
 | `max-attempts` | — | — | — | — | — | + (lookahead + 1) |
 | `failed-cooldown` | — | — | — | — | — | + (30) |
+| `prefer-first` | — | — | — | — | — | + (true) |
+| `switch-grace` | — | — | — | — | — | + (5) |
 
 Неизвестный для типа ключ не вызывает ошибку — декодер его молча игнорирует. Например, `tolerance` у `fallback` или `pool-size` у `url-test` просто не дадут эффекта. Поэтому сверяйтесь с матрицей, а не с тем, что конфиг загрузился.
 
@@ -298,6 +303,7 @@ proxy-groups:
 | `strategy: random` | ошибка `unsupported strategy: random` |
 | `hash-key: src-ip` | ошибка `unsupported hash-key: src-ip` |
 | `hash-key` у `round-robin` | ошибка `... round-robin does not hash` |
+| `dial-timeout`, `dial-retry-limit` | сообщение в лог: `ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its own dial budget`; бюджет соединения задаёт туннель |
 
 ## 1. Без провайдеров: все типы групп
 
@@ -428,6 +434,81 @@ rules:
 ```
 
 Почему `health-check.enable: false`: обе группы ведут собственные проверки. Если оставить проверки провайдера включёнными, он продолжит тестировать **все** узлы подписки по своему `interval`, и вся экономия пропадёт.
+
+### Вариант: приоритет стран поверх пулов
+
+`cascade` разрешает вложенные группы, а `url-test-pool` — нет. Поэтому «страна как пул + страна как приоритет» собирается именно так: пулы внутри каскада.
+
+```yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [geo, auto-pool, DIRECT]
+
+  - name: geo                 # приоритет стран
+    type: cascade
+    proxies:
+      - hk-pool
+      - sg-pool
+      - jp-pool
+      - auto-pool             # общий резерв по всем странам
+      - DIRECT
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300
+    lookahead: 1              # кандидатов мало: хватает одного проверенного резерва
+    switch-grace: 10          # пул успевает переключить свой узел сам
+    failed-cooldown: 45
+    prefer-first: true        # вернуться на Гонконг, когда он оживёт
+
+  - name: hk-pool
+    type: url-test-pool
+    use: [airport]
+    filter: "香港|HK|Hong"
+    url: https://cp.cloudflare.com/generate_204
+    interval: 120
+    full-interval: 1800
+    pool-size: 3
+    tolerance: 50
+    degraded-checks: 2
+
+  - name: sg-pool
+    type: url-test-pool
+    use: [airport]
+    filter: "新加坡|SG|Singapore"
+    url: https://cp.cloudflare.com/generate_204
+    interval: 120
+    full-interval: 1800
+    pool-size: 3
+    tolerance: 50
+    degraded-checks: 2
+
+  - name: jp-pool
+    type: url-test-pool
+    use: [airport]
+    filter: "日本|JP|Japan"
+    url: https://cp.cloudflare.com/generate_204
+    interval: 120
+    full-interval: 1800
+    pool-size: 3
+    tolerance: 50
+    degraded-checks: 2
+
+  - name: auto-pool           # общий резерв по всем странам
+    type: url-test-pool
+    use: [airport]
+    filter: "HK|SG|JP|TW|KR"
+    url: https://cp.cloudflare.com/generate_204
+    interval: 120
+    full-interval: 1800
+    pool-size: 5
+```
+
+Как это работает:
+
+- каскад проверяет активный пул и один следующий — быстрой проверкой пула, а не всех узлов подписки;
+- один умерший узел внутри пула не понижает страну: пул сам переключится на другой свой узел в пределах `switch-grace`;
+- страна уходит из строя, только когда у её пула не осталось живых узлов;
+- полная пересборка каждого пула идёт по своему `full-interval`, независимо от каскада.
 
 ## 3. Приоритет вручную + автовыбор внутри
 
@@ -634,9 +715,12 @@ rules:
 ## 9. Примечания для GUI
 
 - JSON группы содержит `type` со значениями `Selector`, `URLTest`, `Fallback`, `LoadBalance`, `URLTestPool`, `Cascade`.
-- Для `URLTestPool` дополнительно приходят `pool` и `poolSize`, для `Cascade` — `active` и `lookahead`.
+- Общие поля автогрупп (`url-test`, `fallback`, `load-balance`, пул, каскад): `now`, `all`, `testUrl`, `expectedStatus`, `fixed`, `hidden`, `icon`, `emptyFallback`. У `select` набор короче: `type`, `now`, `all`, `testUrl`, `hidden`, `icon`.
+- Для `URLTestPool` дополнительно приходят `pool`, `poolSize`, `lastGood` (последний узел, через который успешно прошло соединение), `recovering` (идёт аварийная проверка прошлого состава пула) и `suspicious` (узлы, на которых недавно упало соединение; пул обходит их, пока есть альтернативы).
+- Для `Cascade` дополнительно приходят `active`, `lookahead`, `preferFirst`, `attemptTimeout` (мс), `switchGrace` (мс) — фактические значения после разбора конфига.
 - Клиент, который не знает новый тип, всё равно получает `now` и `all`, поэтому показывает группу как обычный список.
 - `load-balance` не поддерживает ручной выбор: в интерфейсах её элементы не переключаются.
+- Ядро сообщает о старте каждой проверки через хук `adapter.UrlTestStartHook(url, name)` — до того, как проба пошла. Хост (например, FlClash) получает точный список узлов, которые тестируются прямо сейчас, и подсвечивает их; `UrlTestHook(url, name, delay, cut)` приходит с результатом, в том числе для неудачной или срезанной пробы.
 
 ## 10. Проверка перед запуском
 

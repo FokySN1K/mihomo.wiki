@@ -223,7 +223,8 @@ proxy-groups:
 # список всего
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies
 
-# группа: now, all, fixed, у pool — pool/poolSize, у cascade — active/lookahead
+# группа: now, all, testUrl, expectedStatus, fixed, hidden, icon, emptyFallback,
+# у pool — pool/poolSize/lastGood/recovering/suspicious, у cascade — active/lookahead/preferFirst/attemptTimeout/switchGrace
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
 
 # выбрать узел (кроме load-balance)
@@ -233,12 +234,31 @@ curl -X PUT -H "Authorization: Bearer <secret>" \
 # снять выбор
 curl -X DELETE -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
 
-# разовый тест задержки
+# одно соединение через группу: «какая задержка у маршрута сейчас»
 curl -H "Authorization: Bearer <secret>" \
   "http://127.0.0.1:9090/proxies/auto/delay?url=https://cp.cloudflare.com/generate_204&timeout=5000&expected=204"
+
+# собственная проверка группы: «что видит сама группа»
+curl -H "Authorization: Bearer <secret>" \
+  "http://127.0.0.1:9090/group/auto/delay?url=https://cp.cloudflare.com/generate_204&timeout=10000&expected=204"
 ```
 
 Ручной выбор (`PUT`) поддерживают `select`, `url-test`, `fallback`, `url-test-pool` и `cascade`. Для `load-balance` вернётся `400 Must be a Selector`.
+
+### Два вида ручной проверки
+
+Это разные операции, хотя обе возвращают задержки:
+
+| Запрос | Что делает |
+|---|---|
+| `GET /proxies/<name>/delay` | одно соединение через группу: узел выбирается обычным путём, с ретраями. Отвечает «сколько стоит маршрут сейчас», а не «жив ли узел». |
+| `GET /group/<name>/delay` | вызывает собственную проверку группы. У [`url-test-pool`](url-test-pool) и [`cascade`](cascade) это **полная проверка**: она может перестроить пул или вернуть трафик на восстановившийся приоритет. |
+
+Детали:
+
+- `/group/<name>/delay` снимает ручную фиксацию у любой группы, которая её принимает, кроме `select`: иначе тест не показал бы, что выбрала бы группа сама. `fixed` после такого теста станет пустым.
+- `timeout` — это предел на ответ. Проверка группы, которую уже запустил кто-то другой (её же тик, другая вкладка GUI), не перезапускается: вызов присоединяется к ней и получает её результаты. Короткий `timeout` ограничит только ожидание ответа, а не саму проверку.
+- Если тестовый `url` не совпадает с `url` группы у пула или каскада, это обычная проверка всех участников по чужому адресу: состояние группы она не меняет.
 
 ### `store-selected`
 
