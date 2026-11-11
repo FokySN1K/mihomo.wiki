@@ -5,6 +5,8 @@
 - [Как ядро проверяет узлы](Health-Checks)
 - [Репутация узлов](Reputation)
 - [Общие параметры](Common-Options)
+- [Fake-IP и режим route](Fake-IP)
+- [Новые опции: как включить](Fork-Options)
 - [select](select)
 - [url-test](url-test)
 - [fallback](fallback)

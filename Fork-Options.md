@@ -1,0 +1,248 @@
+# Новые опции форка: что включить и где
+
+Здесь собраны все параметры, которых нет в апстриме `MetaCubeX/mihomo`, с готовыми блоками YAML. Каждый параметр читается ядром из профиля; в интерфейсах клиентов эти ключи, как правило, не выводятся, поэтому их добавляют в YAML, который получает ядро — в профиль или в шаблон подписки.
+
+Проверить, что конфиг разбирается, можно до запуска:
+
+```bash
+mihomo -t -f config.yaml
+```
+
+## Куда что кладётся
+
+| Раздел профиля | Ключи |
+|---|---|
+| верхний уровень | `probe-concurrency` |
+| `dns:` | `fake-ip-filter-mode: route`, `fake-ip-filter: []` |
+| `profile:` | `store-reputation` |
+| `proxies:` (узел `vless`/`trojan`) | `fragment`, `reality-opts.support-x25519mlkem768` |
+| `proxy-groups:` | `type: url-test-pool`, `type: cascade`, `tolerance`, `pool-size`, `full-interval`, `degraded-checks`, `attempt-timeout`, `lookahead`, `max-attempts`, `failed-cooldown`, `prefer-first`, `switch-grace`, `use-position` |
+
+## fake-ip только для проксируемых доменов
+
+```yaml
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: route
+  fake-ip-filter: []          # обязательно: иначе ошибка
+  fake-ip-range: 198.18.0.1/16
+
+rules:
+  - GEOSITE,private,DIRECT
+  - GEOSITE,cn,DIRECT
+  - MATCH,Proxy
+```
+
+- Решение принимается по живым `rules:`: `DIRECT` — реальный IP, прокси/`REJECT` — fake-ip, `PASS` — следующее правило, нет совпадения — реальный IP.
+- На DNS срабатывают только доменные правила; `GEOIP`/`IP-CIDR`/`PROCESS-NAME` тут не участвуют.
+- Полный разбор режимов, ограничений и диагностики — на странице [«Fake-IP»](Fake-IP).
+
+## Общая очередь проб — `probe-concurrency`
+
+```yaml
+probe-concurrency: 40
+```
+
+- Верхний уровень профиля, рядом с `log-level`.
+- По умолчанию `40`; значение `0` или отрицательное тоже даёт `40`.
+- Больше `64` обрезается с предупреждением: `Probe concurrency 100 is above the limit, using 64`.
+- Лимит общий на процесс: его делят все группы, провайдеры и ручные тесты.
+- Текущее значение видно в `GET /configs` (`probe-concurrency`), изменение — в debug-логе `Probe queue: concurrency N`.
+
+## Память репутации — `store-reputation`
+
+```yaml
+profile:
+  store-reputation: true
+```
+
+- По умолчанию `false`: репутация живёт только в памяти процесса.
+- Включает сохранение оценок в `cache.db`; при старте они восстанавливаются (debug-лог `[Reputation] restored N nodes from cache`).
+- При выключении на лету ядро сначала дописывает накопленное (`Flush`) и только потом снимает флаг; при штатном завершении `Flush` тоже выполняется.
+- Репутацию использует только [`url-test-pool`](url-test-pool): холодный старт, разогрев, прореживание. На выбор `url-test`/`fallback` она не влияет.
+- Нужен записываемый `cache.db`; на Android это данные приложения.
+
+Подробно о модели оценок — [«Репутация узлов»](Reputation).
+
+## Пул быстрых узлов — `type: url-test-pool`
+
+```yaml
+proxy-groups:
+  - name: pool
+    type: url-test-pool
+    proxies: [hk-1, sg-1, jp-1, us-1]
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300
+    full-interval: 1800
+    pool-size: 10
+    degraded-checks: 3
+    tolerance: 150
+    attempt-timeout: 3000
+```
+
+| Параметр | По умолчанию | Единица | Что делает |
+|---|---|---|---|
+| `pool-size` | `10` | узлов | целевой размер пула |
+| `interval` | `300` | сек | быстрая проверка только пула |
+| `full-interval` | `1800` | сек | полная проверка всех кандидатов и пересборка пула |
+| `degraded-checks` | `3` | проверок | сколько быстрых проверок подряд с недобором включают внеплановую полную; `0` отключает |
+| `tolerance` | `150` | мс | гистерезис быстрого узла; `0` — без него |
+| `attempt-timeout` | `3000` | **мс** | предел одного члена; после него в том же соединении пробуется следующий; `0` — один dial на вызов |
+
+Ограничения:
+
+- `full-interval` меньше `interval` — ошибка `full-interval 30m0s must be greater than or equal to interval 5m0s`.
+- В `proxies` пула нельзя вложить группу: `url-test-pool can't contain proxy group: <name>`.
+- `use-position` у пула игнорируется: его порядок — это пул, а не приоритет.
+- `dial-timeout` и `dial-retry-limit` больше не действуют (см. ниже).
+
+Полный алгоритм — [«url-test-pool»](url-test-pool).
+
+## Каскадный failover — `type: cascade`
+
+```yaml
+proxy-groups:
+  - name: cascade
+    type: cascade
+    proxies: [hk-1, sg-1, backup-pool]
+    url: https://cp.cloudflare.com/generate_204
+    interval: 300
+    lookahead: 2
+    max-attempts: 3
+    failed-cooldown: 30
+    prefer-first: true
+    attempt-timeout: 0
+    switch-grace: 5
+```
+
+| Параметр | По умолчанию | Единица | Что делает |
+|---|---|---|---|
+| `lookahead` | `2` | кандидатов | сколько живых запасных после активного держать тёплыми |
+| `max-attempts` | `lookahead + 1` | кандидатов | сколько кандидатов может перебрать одно соединение |
+| `failed-cooldown` | `30` | сек | на сколько понижается неудачный кандидат |
+| `prefer-first` | `true` | bool | возвращаться на верхний живой узел после восстановления; `false` — оставаться на том, кто подхватил |
+| `attempt-timeout` | `0` | **мс** | предел одного кандидата; `0` — без своего предела, бюджет caller'а делится между кандидатами |
+| `switch-grace` | `5` | сек | сколько вложенный пул/каскад сохраняет место после неудачного dial; `0` — понижать сразу |
+
+Ограничения:
+
+- `attempt-timeout` не режет кандидата, который сам умеет перебирать участников (вложенный пул или каскад): у него свой бюджет.
+- `use-position` у каскада игнорируется: порядок `proxies` — это приоритет.
+- `dial-timeout` и `dial-retry-limit` больше не действуют (см. ниже).
+
+Полный алгоритм — [«cascade»](cascade).
+
+## Гистерезис `url-test` — `tolerance`
+
+```yaml
+proxy-groups:
+  - name: auto
+    type: url-test
+    proxies: [hk-1, sg-1, jp-1]
+    url: https://cp.cloudflare.com/generate_204
+    tolerance: 150
+```
+
+- По умолчанию `150` мс: текущий узел сохраняется, пока он не станет медленнее лучшего **строго больше** чем на `tolerance`.
+- `0` — переключаться на любой более быстрый узел.
+- У [`url-test-pool`](url-test-pool) тот же параметр и тот же дефолт.
+
+## Фрагментация TLS — `fragment` у `vless` и `trojan`
+
+```yaml
+proxies:
+  - name: node
+    type: vless
+    server: example.com
+    port: 443
+    uuid: 00000000-0000-0000-0000-000000000000
+    tls: true
+    servername: example.com
+    fragment:
+      enabled: true
+      packets: tlshello
+      length: 10-20      # байты
+      delay: 0           # мс
+```
+
+- Работает только у `vless` и `trojan`, на уровне сырого соединения — до транспорта, поэтому покрывает `tcp`, `ws`, `http`, `h2`, `xhttp` у vless и `tcp`, `ws`, `grpc` у trojan.
+- Первый TLS-рекорд (ClientHello) переписывается в серию маленьких рекордов; TLS разрешает handshake-сообщению занимать несколько рекордов, поэтому соединение не ломается.
+- `length` — диапазон размеров куска в байтах, по умолчанию `10-20`.
+- `delay` — диапазон пауз между кусками в миллисекундах, по умолчанию `0` (вся серия уходит одним write; так надёжнее против DPI, который роняет hello, размазанный по сегментам).
+- `packets` — реализован только `tlshello`; любое другое значение молча отключает фрагментацию, как и некорректный `length`/`delay` — плохая опция не должна ломать dialing.
+- Если подписка несёт xray-параметр `fm` (`FinalMask` с `tcp.fragment`), конвертер сам создаёт `fragment` с `enabled: true`, `packets: tlshello` и переносит `length`/`delay`.
+
+## REALITY: пост-квантовый key share — `support-x25519mlkem768`
+
+```yaml
+proxies:
+  - name: node
+    type: vless
+    server: example.com
+    port: 443
+    uuid: 00000000-0000-0000-0000-000000000000
+    tls: true
+    servername: example.com
+    reality-opts:
+      public-key: <base64>
+      short-id: <hex>
+      support-x25519mlkem768: true
+```
+
+- Лежит внутри `reality-opts`.
+- По умолчанию `true`: key share `X25519MLKEM768` остаётся в ClientHello. Так делают xray-клиенты и браузеры, под которые маскируется трафик; hello без него заметно меньше и выглядит иначе.
+- `false` убирает пост-квантовый key share — на случай сервера или промежуточного звена, которое его не принимает.
+
+## `hash-key: in-user` у `load-balance`
+
+Ключ уже есть в этой линии ядра (пришёл из апстрима) и описан отдельно:
+
+```yaml
+proxy-groups:
+  - name: per-user
+    type: load-balance
+    strategy: consistent-hashing
+    hash-key: in-user
+    proxies: [hk-1, sg-1, jp-1]
+```
+
+Подробности — [«load-balance»](load-balance).
+
+## Устаревшие ключи: `dial-timeout` и `dial-retry-limit`
+
+У `url-test-pool` и `cascade` эти ключи ещё принимаются, но ничего не делают: бюджет соединения задаёт туннель. В лог пишется предупреждение:
+
+```
+ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its own dial budget
+```
+
+Вместо них используйте `attempt-timeout`. У остальных типов групп эти ключи просто игнорируются, причём без предупреждения.
+
+## Как проверить, что включилось
+
+1. Разбор конфига: `mihomo -t -f config.yaml` — ошибки вроде `full-interval ... must be greater than or equal to interval` видны сразу.
+2. `GET /configs` — содержит `probe-concurrency`.
+3. `GET /proxies/<name>`:
+   - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`;
+   - у каскада — `active`, `lookahead`, `preferFirst`;
+   - у `url-test`/`fallback`/пула/каскада — `fixed`.
+4. Логи:
+   - `Probe queue: concurrency N` — debug, при смене лимита;
+   - `[Reputation] restored N nodes from cache` — debug, при восстановлении репутации;
+   - `ProxyGroup: <name> start smart warm-up of N candidates` — info, разогрев пула;
+   - `ProxyGroup: <name> measured nothing alive, the next full health check is postponed by ...` — info, простой пула;
+   - `Probe concurrency N is above the limit, using 64` — warn;
+   - предупреждение про `dial-timeout`/`dial-retry-limit` — warn.
+5. fake-ip: `nslookup` через DNS ядра — direct-домен должен вернуть настоящий адрес, проксируемый — адрес из `fake-ip-range`.
+
+## Частые ошибки включения
+
+- **`route` + непустой `fake-ip-filter`** — ошибка `dns.fake-ip-filter is ignored in 'route' mode, remove it or use 'rule' mode`. По умолчанию в конфиге уже три домена, поэтому нужен явный `fake-ip-filter: []`.
+- **`full-interval` меньше `interval`** — ошибка загрузки.
+- **Перепутаны единицы** — `attempt-timeout` в миллисекундах, а `interval`, `full-interval`, `failed-cooldown`, `switch-grace` в секундах.
+- **`pool-size`** — это цель, а не жёсткий лимит: пока живы меньше узлов, пул работает с тем, что есть.
+- **`probe-concurrency` больше 64** — молча (с предупреждением) обрезается до 64.
+- **`fragment` с `packets`, отличным от `tlshello`** — фрагментация не включится, ошибки не будет.
+- **`store-reputation: true` без записи в `cache.db`** — оценки не переживут перезапуск.
+- **Ожидание, что `attempt-timeout` ограничит вложенный пул** — нет, у вложенной группы свой бюджет; для неё работает `switch-grace`.
