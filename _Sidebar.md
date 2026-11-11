@@ -1,6 +1,9 @@
 ## mihomo — прокси-группы
 
 - [Главная](Home)
+- [Как ядро собирает группы](Core)
+- [Как ядро проверяет узлы](Health-Checks)
+- [Репутация узлов](Reputation)
 - [Общие параметры](Common-Options)
 - [select](select)
 - [url-test](url-test)

@@ -93,7 +93,7 @@ proxy-groups:
       airport: 1
 
     # только url-test
-    tolerance: 0                  # мс; 0 — переключаться на любой более быстрый
+    tolerance: 150                # мс, по умолчанию 150; 0 — переключаться на любой более быстрый
 ```
 
 ### fallback
@@ -200,8 +200,9 @@ proxy-groups:
     pool-size: 10                 # по умолчанию 10
     full-interval: 1800           # сек, по умолчанию 1800; не меньше interval
     degraded-checks: 3            # по умолчанию 3; 0 — отключить досрочную пересборку
-    tolerance: 0                  # мс, по умолчанию 0
-    attempt-timeout: 0            # мс, по умолчанию 0 (выкл); 0 — не резать попытку
+    tolerance: 150                # мс, по умолчанию 150
+    attempt-timeout: 3000         # мс, по умолчанию 3000; 0 — одна попытка на вызов
+    # dial-timeout / dial-retry-limit устарели: бюджет принадлежит туннелю
 ```
 
 `dial-timeout` и `dial-retry-limit` у `url-test-pool` и `cascade` **не действуют**: бюджет соединения задаёт туннель (5 секунд и до 10 повторов). Ключи принимаются ради старых профилей и сопровождаются записью в лог `ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its own dial budget`.
@@ -240,9 +241,10 @@ proxy-groups:
     lookahead: 2                  # по умолчанию 2; сколько резервов держать проверенными
     max-attempts: 3               # по умолчанию lookahead + 1
     failed-cooldown: 30           # сек, по умолчанию 30; 0 — не понижать
-    prefer-first: true            # по умолчанию true; возвращаться на первый живой кандидат
-    attempt-timeout: 0            # мс, по умолчанию 0 (выкл); сколько ждать одного кандидата
-    switch-grace: 5               # сек, по умолчанию 5; поблажка кандидату-группе, 0 — понижать сразу
+    prefer-first: true            # по умолчанию true: возвращаться на верхний живой
+    attempt-timeout: 0            # мс, по умолчанию 0 — делить бюджет вызывающего
+    switch-grace: 5               # сек, по умолчанию 5; окно для пула/вложенного каскада
+    # dial-timeout / dial-retry-limit устарели: бюджет принадлежит туннелю
 ```
 
 ## Матрица применимости
@@ -273,22 +275,23 @@ proxy-groups:
 | `icon` | + | + | + | + | + | + |
 | `use-position` | + | + | + | + | — | — |
 | `default-selected` | + | — | — | — | — | — |
-| `tolerance` | — | + (0) | — | — | + (0) | — |
+| `tolerance` | — | + (150) | — | — | + (150) | — |
 | `strategy` | — | — | — | + (consistent-hashing) | — | — |
 | `hash-key` | — | — | — | + (`in-user`) | — | — |
 | `pool-size` | — | — | — | — | + (10) | — |
 | `full-interval` | — | — | — | — | + (1800) | — |
 | `degraded-checks` | — | — | — | — | + (3) | — |
-| `attempt-timeout` | — | — | — | — | + (0) | + (0) |
-| `dial-timeout` | — | — | — | — | ~ | ~ |
-| `dial-retry-limit` | — | — | — | — | ~ | ~ |
+| `attempt-timeout` | — | — | — | — | + (3000) | + (0) |
 | `lookahead` | — | — | — | — | — | + (2) |
 | `max-attempts` | — | — | — | — | — | + (lookahead + 1) |
 | `failed-cooldown` | — | — | — | — | — | + (30) |
 | `prefer-first` | — | — | — | — | — | + (true) |
 | `switch-grace` | — | — | — | — | — | + (5) |
+| `dial-timeout`, `dial-retry-limit` | — | — | — | — | устарели | устарели |
 
 Неизвестный для типа ключ не вызывает ошибку — декодер его молча игнорирует. Например, `tolerance` у `fallback` или `pool-size` у `url-test` просто не дадут эффекта. Поэтому сверяйтесь с матрицей, а не с тем, что конфиг загрузился.
+
+Исключение — `dial-timeout` и `dial-retry-limit`: они больше нигде не работают, но их наличие в конфиге даёт предупреждение в лог, чтобы устаревший профиль не молчал.
 
 ## Чего в группах нет
 
@@ -643,6 +646,7 @@ secret: "change-me"
 
 profile:
   store-selected: true
+  store-reputation: true   # помнить узлы, которые реально возили трафик
 
 dns:
   enable: true
@@ -715,9 +719,8 @@ rules:
 ## 9. Примечания для GUI
 
 - JSON группы содержит `type` со значениями `Selector`, `URLTest`, `Fallback`, `LoadBalance`, `URLTestPool`, `Cascade`.
-- Общие поля автогрупп (`url-test`, `fallback`, `load-balance`, пул, каскад): `now`, `all`, `testUrl`, `expectedStatus`, `fixed`, `hidden`, `icon`, `emptyFallback`. У `select` набор короче: `type`, `now`, `all`, `testUrl`, `hidden`, `icon`.
-- Для `URLTestPool` дополнительно приходят `pool`, `poolSize`, `lastGood` (последний узел, через который успешно прошло соединение), `recovering` (идёт аварийная проверка прошлого состава пула) и `suspicious` (узлы, на которых недавно упало соединение; пул обходит их, пока есть альтернативы).
-- Для `Cascade` дополнительно приходят `active`, `lookahead`, `preferFirst`, `attemptTimeout` (мс), `switchGrace` (мс) — фактические значения после разбора конфига.
+- У `URLTestPool` дополнительно приходят `pool`, `poolSize`, `lastGood`, `recovering` и `suspicious`; у `Cascade` — `active`, `lookahead`, `preferFirst`, `attemptTimeout` и `switchGrace`.
+- Поле `fixed` есть у `url-test`, `fallback`, пула и каскада; у `select` его нет — выбранный узел приходит в `now`.
 - Клиент, который не знает новый тип, всё равно получает `now` и `all`, поэтому показывает группу как обычный список.
 - `load-balance` не поддерживает ручной выбор: в интерфейсах её элементы не переключаются.
 - Ядро сообщает о старте каждой проверки через хук `adapter.UrlTestStartHook(url, name)` — до того, как проба пошла. Хост (например, FlClash) получает точный список узлов, которые тестируются прямо сейчас, и подсвечивает их; `UrlTestHook(url, name, delay, cut)` приходит с результатом, в том числе для неудачной или срезанной пробы.
