@@ -1,6 +1,6 @@
 # Новые опции форка: что включить и где
 
-Здесь собраны все параметры, которых нет в апстриме `MetaCubeX/mihomo`, с готовыми блоками YAML. Каждый параметр читается ядром из профиля; в интерфейсах клиентов эти ключи, как правило, не выводятся, поэтому их добавляют в YAML, который получает ядро — в профиль или в шаблон подписки.
+Здесь собраны параметры этой линии ядра, которых нет в апстриме `MetaCubeX/mihomo`, и апстрим-ключи, которые обычно включают вместе с ними (`store-selected`, `hash-key`). Для каждого — готовый блок YAML. Настройки читаются из профиля; в интерфейсах клиентов они, как правило, не выводятся, поэтому их добавляют в YAML, который получает ядро — в профиль или в шаблон подписки.
 
 Проверить, что конфиг разбирается, можно до запуска:
 
@@ -14,7 +14,7 @@ mihomo -t -f config.yaml
 |---|---|
 | верхний уровень | `probe-concurrency` |
 | `dns:` | `fake-ip-filter-mode: route`, `fake-ip-filter: []` |
-| `profile:` | `store-reputation` |
+| `profile:` | `store-selected` (апстрим, по умолчанию `true`), `store-reputation` |
 | `proxies:` (узел `vless`/`trojan`) | `fragment`, `reality-opts.support-x25519mlkem768` |
 | `proxy-groups:` | `type: url-test-pool`, `type: cascade`, `tolerance`, `pool-size`, `full-interval`, `degraded-checks`, `attempt-timeout`, `lookahead`, `max-attempts`, `failed-cooldown`, `prefer-first`, `switch-grace`, `use-position` |
 
@@ -50,6 +50,22 @@ probe-concurrency: 40
 - Лимит общий на процесс: его делят все группы, провайдеры и ручные тесты.
 - Текущее значение видно в `GET /configs` (`probe-concurrency`), изменение — в debug-логе `Probe queue: concurrency N`.
 
+## Память ручного выбора — `store-selected` (апстрим)
+
+```yaml
+profile:
+  store-selected: true
+```
+
+- Апстрим-ключ, по умолчанию `true`; в этой линии ядра его поведение не менялось.
+- Сохраняет в `cache.db` (bucket `selected`) только **ручной** выбор узла — одна запись «группа → узел» на группу.
+- При старте `patchSelectGroup` читает карту и вызывает `ForceSet` у групп, реализующих `SelectAble`: `select`, `url-test`, `fallback`, `url-test-pool`, `cascade`. [`load-balance`](load-balance) в этот список не входит — у неё нет выбранного узла.
+- Автоматический выбор не сохраняется: лучший узел `url-test`, текущий `fallback`, состав пула и репутация живут отдельно.
+- Снимается через `DELETE /proxies/<группа>` (кроме `select`) и автоматически перед `GET /group/<группа>/delay` у SelectAble-групп, кроме `select`.
+- `false` — выбор не пишется и не восстанавливается; остальное поведение групп не меняется.
+
+Подробнее — [«Общие параметры»](Common-Options#store-selected). Сохранение оценок — следующий раздел.
+
 ## Память репутации — `store-reputation`
 
 ```yaml
@@ -62,6 +78,7 @@ profile:
 - При выключении на лету ядро сначала дописывает накопленное (`Flush`) и только потом снимает флаг; при штатном завершении `Flush` тоже выполняется.
 - Репутацию использует только [`url-test-pool`](url-test-pool): холодный старт, разогрев, прореживание. На выбор `url-test`/`fallback` она не влияет.
 - Нужен записываемый `cache.db`; на Android это данные приложения.
+- Не путать с `store-selected`: тот хранит ручной выбор узла, этот — оценки узлов для пула.
 
 Подробно о модели оценок — [«Репутация узлов»](Reputation).
 
@@ -207,6 +224,9 @@ proxy-groups:
     proxies: [hk-1, sg-1, jp-1]
 ```
 
+- Работает с хеширующими стратегиями: `consistent-hashing` (по умолчанию) и `sticky-sessions`; с `round-robin` — ошибка `round-robin does not hash`.
+- У группы всегда одна стратегия: `strategy` — скаляр, комбинировать значения нельзя.
+
 Подробности — [«load-balance»](load-balance).
 
 ## Устаревшие ключи: `dial-timeout` и `dial-retry-limit`
@@ -226,7 +246,7 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 3. `GET /proxies/<name>`:
    - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`;
    - у каскада — `active`, `lookahead`, `preferFirst`;
-   - у `url-test`/`fallback`/пула/каскада — `fixed`.
+   - у `url-test`/`fallback`/пула/каскада — `fixed`: сохранённый ручной выбор; после перезапуска с `store-selected: true` он должен остаться тем же.
 4. Логи:
    - `Probe queue: concurrency N` — debug, при смене лимита;
    - `[Reputation] restored N nodes from cache` — debug, при восстановлении репутации;
@@ -245,4 +265,6 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 - **`probe-concurrency` больше 64** — молча (с предупреждением) обрезается до 64.
 - **`fragment` с `packets`, отличным от `tlshello`** — фрагментация не включится, ошибки не будет.
 - **`store-reputation: true` без записи в `cache.db`** — оценки не переживут перезапуск.
+- **`store-selected: false`** — ручной выбор узла не сохраняется: после перезапуска `select` вернётся к `default-selected`, а автоматические группы — к своему выбору.
+- **Ожидание, что `store-selected` сохранит выбор в `load-balance`** — у неё нет выбранного узла, сохранять нечего.
 - **Ожидание, что `attempt-timeout` ограничит вложенный пул** — нет, у вложенной группы свой бюджет; для неё работает `switch-grace`.
