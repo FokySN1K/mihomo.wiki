@@ -4,6 +4,7 @@
 - [Как ядро собирает группы](Core)
 - [Как ядро проверяет узлы](Health-Checks)
 - [Репутация узлов](Reputation)
+- [Data-plane failover](Data-Plane-Failover)
 - [Общие параметры](Common-Options)
 - [Fake-IP и режим route](Fake-IP)
 - [DNS-failover](DNS-Failover)

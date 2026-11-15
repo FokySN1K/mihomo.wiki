@@ -189,6 +189,16 @@ ProxyGroup: <name> measured nothing alive, the next full health check is postpon
 ProxyGroup: <name> left the outage backoff (empty full checks: 2): a quick check measured a member
 ```
 
+### Узлы проходят проверку, а соединения висят
+
+Проба отвечает на `HEAD` за миллисекунды, а пользовательский поток после рукопожатия не получает ни байта. Такой узел уже наказан: пул и каскад ставят ему отметку и уходят на другого члена, а в лог пишут:
+
+```
+ProxyGroup: <name>: hk-1 accepted the handshake and went silent (handshake accepted without an answer), keep it out for 30s
+```
+
+Проверьте `dataSilent` у пула в `GET /proxies/<name>`: если узел появляется там снова и снова, он принимает рукопожатие и не везёт трафик — уберите его из подписки или опустите в приоритете. Отметку не снимает успешная проба: доказательством служит только пришедший ответ. Подробно — [«Data-plane failover»](Data-Plane-Failover).
+
 ### Пул на старте проверяет не все узлы
 
 С `lazy: true` пул делает «умный разогрев»: он проверяет `pool-size` узлов с лучшей репутацией, а не весь список.
@@ -309,6 +319,7 @@ curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
 | `fixed` | url-test, fallback, pool, cascade | закреплённый узел; у `select` его нет — выбранный узел и есть `now` |
 | `pool`, `poolSize` | url-test-pool | состав и размер пула |
 | `lastGood`, `recovering`, `suspicious` | url-test-pool | последний удачный узел, идёт ли проверка после простоя, узлы ниже подозрительной оценки |
+| `dataSilent` | url-test-pool | узлы, которые приняли рукопожатие и замолчали |
 | `active`, `lookahead`, `preferFirst` | cascade | активный узел, окно и режим возврата |
 | `history` | узел | история проверок |
 
@@ -326,6 +337,7 @@ ProxyGroup: <name> start quick health check for 10 proxies
 ProxyGroup: <name> start full health check for 240 proxies
 ProxyGroup: <name> pool is underfilled for 3 quick checks, start full health check
 ProxyGroup: <name> candidate hk-1 keeps its place for 5s after a failed dial
+ProxyGroup: <name>: hk-1 accepted the handshake and went silent (handshake accepted without an answer), keep it out for 30s
 Probe queue: <name> queued 10 probes (0 already in flight)
 Probe queue: <name> done: 9 alive, 1 failed in 812ms
 ```

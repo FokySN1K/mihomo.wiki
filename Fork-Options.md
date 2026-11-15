@@ -95,7 +95,7 @@ proxy-groups:
     pool-size: 10
     degraded-checks: 3
     tolerance: 150
-    attempt-timeout: 3000
+    attempt-timeout: 1500
 ```
 
 | Параметр | По умолчанию | Единица | Что делает |
@@ -105,7 +105,7 @@ proxy-groups:
 | `full-interval` | `1800` | сек | полная проверка всех кандидатов и пересборка пула |
 | `degraded-checks` | `3` | проверок | сколько быстрых проверок подряд с недобором включают внеплановую полную; `0` отключает |
 | `tolerance` | `150` | мс | гистерезис быстрого узла; `0` — без него |
-| `attempt-timeout` | `3000` | **мс** | предел одного члена; после него в том же соединении пробуется следующий; `0` — один dial на вызов |
+| `attempt-timeout` | `1500` | **мс** | предел одного члена; после него в том же соединении пробуется следующий; `0` — один dial на вызов |
 
 Ограничения:
 
@@ -149,6 +149,17 @@ proxy-groups:
 - `dial-timeout` и `dial-retry-limit` больше не действуют (см. ниже).
 
 Полный алгоритм — [«cascade»](cascade).
+
+## Плоскость данных — `dataSilent`
+
+Отдельной опции нет — это поведение ядра: группа следит за первым ответом узла и не считает успешный dial доказательством, что узел везёт поток.
+
+- Пул и каскад ставят узел с тишиной после рукопожатия в отметку: пул — от `30` с до `5` мин, каскад — от `3` до `5` мин;
+- `url-test`, `fallback` и `load-balance` считают оборванный поток неудачным dial'ом — срабатывает `max-failed-times`;
+- проверка на тестовый URL такую отметку не снимает: доказательством служит только пришедший ответ;
+- у пула, со второго страйка — `DataFailed` в [репутацию](Reputation); каскад репутацию не ведёт.
+
+Включать ничего не нужно. Видно в `GET /proxies/<pool>` полем `dataSilent`. Подробно — [«Data-plane failover»](Data-Plane-Failover).
 
 ## Гистерезис `url-test` — `tolerance`
 
@@ -244,7 +255,7 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 1. Разбор конфига: `mihomo -t -f config.yaml` — ошибки вроде `full-interval ... must be greater than or equal to interval` видны сразу.
 2. `GET /configs` — содержит `probe-concurrency`.
 3. `GET /proxies/<name>`:
-   - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`;
+   - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`, `dataSilent`;
    - у каскада — `active`, `lookahead`, `preferFirst`;
    - у `url-test`/`fallback`/пула/каскада — `fixed`: сохранённый ручной выбор; после перезапуска с `store-selected: true` он должен остаться тем же.
 4. Логи:
