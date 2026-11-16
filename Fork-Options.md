@@ -12,7 +12,7 @@ mihomo -t -f config.yaml
 
 | Раздел профиля | Ключи |
 |---|---|
-| верхний уровень | `probe-concurrency` |
+| верхний уровень | `probe-concurrency`, `probe-order` |
 | `dns:` | `fake-ip-filter-mode: route`, `fake-ip-filter: []` |
 | `profile:` | `store-selected` (апстрим, по умолчанию `true`), `store-reputation` |
 | `proxies:` (узел `vless`/`trojan`) | `fragment`, `reality-opts.support-x25519mlkem768` |
@@ -49,6 +49,21 @@ probe-concurrency: 40
 - Больше `64` обрезается с предупреждением: `Probe concurrency 100 is above the limit, using 64`.
 - Лимит общий на процесс: его делят все группы, провайдеры и ручные тесты.
 - Текущее значение видно в `GET /configs` (`probe-concurrency`), изменение — в debug-логе `Probe queue: concurrency N`.
+
+## Порядок холодных проверок — `probe-order`
+
+```yaml
+probe-order: sequential   # или parallel
+```
+
+- Верхний уровень профиля, рядом с `probe-concurrency`.
+- `sequential` (по умолчанию): стартовые проверки холодных пулов идут по общей цепочке волнами. Номер волны задаёт [`ordered`](url-test-pool) у группы: меньше — раньше, одинаковые номера делят одну волну, пулы без номера идут после нумерованных в порядке объявления в `proxy-groups`.
+- Волна покидает цепочку после первого живого узла; следующий dial в холодный пул повышает его проверку к голове, не дожидаясь пулов выше.
+- `parallel`: цепочки нет — все холодные пулы стартуют одновременно, `ordered` ни на что не влияет.
+- Значение регистронезависимо; неизвестное — ошибка разбора: `unsupported probe-order "random", want sequential or parallel`.
+- Применяется на старте и через `PUT /configs`; текущее значение видно в `GET /configs` (`probe-order`).
+
+Подробности о волнах и полосах очереди — [«Проверки здоровья»](Health-Checks).
 
 ## Память ручного выбора — `store-selected` (апстрим)
 
@@ -106,6 +121,7 @@ proxy-groups:
 | `degraded-checks` | `3` | проверок | сколько быстрых проверок подряд с недобором включают внеплановую полную; `0` отключает |
 | `tolerance` | `150` | мс | гистерезис быстрого узла; `0` — без него |
 | `attempt-timeout` | `1500` | **мс** | предел одного члена; после него в том же соединении пробуется следующий; `0` — один dial на вызов |
+| `ordered` | — | номер | место в цепочке холодного старта: меньше — раньше; равные номера делят волну; без номера — после нумерованных |
 
 Ограничения:
 
@@ -253,7 +269,7 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 ## Как проверить, что включилось
 
 1. Разбор конфига: `mihomo -t -f config.yaml` — ошибки вроде `full-interval ... must be greater than or equal to interval` видны сразу.
-2. `GET /configs` — содержит `probe-concurrency`.
+2. `GET /configs` — содержит `probe-concurrency` и `probe-order`.
 3. `GET /proxies/<name>`:
    - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`, `dataSilent`;
    - у каскада — `active`, `lookahead`, `preferFirst`;
@@ -274,6 +290,9 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 - **Перепутаны единицы** — `attempt-timeout` в миллисекундах, а `interval`, `full-interval`, `failed-cooldown`, `switch-grace` в секундах.
 - **`pool-size`** — это цель, а не жёсткий лимит: пока живы меньше узлов, пул работает с тем, что есть.
 - **`probe-concurrency` больше 64** — молча (с предупреждением) обрезается до 64.
+- **`ordered: -1`** — ошибка разбора `ordered -1 must be a non-negative integer`: это позиция в цепочке, а не приоритет с минусом.
+- **Неизвестный `probe-order`** — ошибка `unsupported probe-order "random", want sequential or parallel`; допустимы только `sequential` и `parallel`.
+- **Ожидание порядка при `probe-order: parallel`** — цепочки нет, все холодные пулы проверяются одновременно, `ordered` не действует.
 - **`fragment` с `packets`, отличным от `tlshello`** — фрагментация не включится, ошибки не будет.
 - **`store-reputation: true` без записи в `cache.db`** — оценки не переживут перезапуск.
 - **`store-selected: false`** — ручной выбор узла не сохраняется: после перезапуска `select` вернётся к `default-selected`, а автоматические группы — к своему выбору.

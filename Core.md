@@ -138,14 +138,14 @@ config.yaml
 
 | Файл | Ответственность |
 |---|---|
-| `config/config.go` | разбор конфига, DAG групп, `probe-concurrency`, `profile.*` |
+| `config/config.go` | разбор конфига, DAG групп, `probe-concurrency`, `probe-order`, `profile.*` |
 | `adapter/outboundgroup/parser.go` | общие поля группы, выбор конструктора по `type` |
 | `adapter/outboundgroup/groupbase.go` | список узлов, фильтры, предохранитель, общий `URLTest` |
-| `adapter/outboundgroup/probequeue/probequeue.go` | общая очередь проб |
-| `adapter/outboundgroup/urltestpool.go` | пул: расписание, прогрев, восстановление, отметки |
+| `adapter/outboundgroup/probequeue/probequeue.go` | общая очередь проб: полосы, цепочка холодных пулов, лимит |
+| `adapter/outboundgroup/urltestpool.go` | пул: расписание, прогрев, порядок `ordered`, восстановление, отметки |
 | `common/callback/dataplane.go` | наблюдатель плоскости данных: первый ответ, сторож, отказ потока |
 | `adapter/outboundgroup/cascade.go` | каскад: ранги, окно, бюджет кандидата, grace |
 | `component/reputation/reputation.go` | репутация узлов |
 | `adapter/adapter.go` | `URLTest` одной пробы, история, хуки |
 | `tunnel/tunnel.go` | бюджет соединения и повторы туннеля |
-| `hub/executor/executor.go` | применение конфига, `WarmUp`, `probe-concurrency`, сброс репутации |
+| `hub/executor/executor.go` | применение конфига, `WarmUp`, `probe-concurrency`/`probe-order`, сброс репутации |

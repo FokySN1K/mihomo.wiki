@@ -202,6 +202,7 @@ proxy-groups:
     degraded-checks: 3            # по умолчанию 3; 0 — отключить досрочную пересборку
     tolerance: 150                # мс, по умолчанию 150
     attempt-timeout: 1500         # мс, по умолчанию 1500; 0 — одна попытка на вызов
+    # ordered: 1                  # номер волны холодного старта; меньше — раньше, без номера — после нумерованных
     # dial-timeout / dial-retry-limit устарели: бюджет принадлежит туннелю
 ```
 
@@ -282,6 +283,7 @@ proxy-groups:
 | `full-interval` | — | — | — | — | + (1800) | — |
 | `degraded-checks` | — | — | — | — | + (3) | — |
 | `attempt-timeout` | — | — | — | — | + (1500) | + (0) |
+| `ordered` | — | — | — | — | + | — |
 | `lookahead` | — | — | — | — | — | + (2) |
 | `max-attempts` | — | — | — | — | — | + (lookahead + 1) |
 | `failed-cooldown` | — | — | — | — | — | + (30) |
