@@ -250,7 +250,7 @@ proxy-groups:
 # список всего
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies
 
-# группа: now, all, fixed (кроме select); у pool — pool/poolSize/lastGood/recovering/suspicious,
+# группа: now, all, fixed (кроме select); у pool — pool/poolSize/fixedActive/nowReason/lastGood/recovering/suspicious,
 # у cascade — active/lookahead/preferFirst
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
 

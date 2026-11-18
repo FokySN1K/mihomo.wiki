@@ -266,6 +266,9 @@ Probe queue: auto queued 10 probes (3 already in flight)
 - Для `select`, `url-test`, `fallback`, `url-test-pool`, `cascade` выбор работает.
 - `DELETE` (снять фиксацию) работает у всех, кроме `select` и `load-balance`: у `select` роль фиксации играет сам выбранный узел.
 - После перезапуска выбор восстанавливается только при `store-selected: true` (по умолчанию).
+- У `url-test` и `fallback` фиксация перестаёт действовать, когда узел мёртв: группа уходит на другой. Если нужен узел «несмотря ни на что» — это пин `url-test-pool`.
+- У `url-test-pool` пин безусловный: пока он задан и узел есть в списке, группа везёт через него, даже если тот помечен (`suspicious`, `dataSilent`). Если пин при этом на мёртвом узле, группа не работает — снимите пин.
+- Пул не уходит с пина, только если узел пропал из списка: тогда `nowReason: fixed-unavailable`, а `fixed` остаётся именем закреплённого узла.
 
 ### Выбор сбрасывается после перезапуска
 
@@ -327,6 +330,7 @@ curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/auto
 | `now` | все группы | текущий узел |
 | `all` | все группы | итоговый список после фильтров |
 | `fixed` | url-test, fallback, pool, cascade | закреплённый узел; у `select` его нет — выбранный узел и есть `now` |
+| `fixedActive`, `nowReason` | url-test-pool | держится ли маршрут на пине и почему выбран текущий `now` (`fixed`, `fixed-unavailable`, `tolerance`, `promotion`, `best`, `last-good`, `empty`) |
 | `pool`, `poolSize` | url-test-pool | состав и размер пула |
 | `lastGood`, `recovering`, `suspicious` | url-test-pool | последний удачный узел, идёт ли проверка после простоя, узлы ниже подозрительной оценки |
 | `dataSilent` | url-test-pool | узлы, которые приняли рукопожатие и замолчали |

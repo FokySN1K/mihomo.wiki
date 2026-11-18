@@ -30,6 +30,7 @@
 - [DNS-failover](DNS-Failover) — сбойный резолвер уходит из ротации (`nameserver-max-fails`, `nameserver-cooldown`), а `fallback-hedge-delay` запускает резервный список, не дожидаясь пятисекундного таймаута молчащего сервера.
 - `fragment` у `vless`/`trojan` — разбиение TLS ClientHello на маленькие рекорды, и `reality-opts.support-x25519mlkem768` — пост-квантовый key share в REALITY (включён по умолчанию). Как включить — [«Новые опции»](Fork-Options).
 - Умный разогрев и защита от отказов у пула: разогрев по репутации, canary-пробы, растягивание интервалов при полном отказе, обработка смены сети и обновления подписки.
+- Пин в `url-test-pool` — решение, а не приоритет: закреплённый узел держит маршрут, даже когда проверка пометила его мёртвым или подозрительным, а `fixedActive` и `nowReason` объясняют в API, что происходит с маршрутом.
 - У каскада: `prefer-first` (по умолчанию `true`), `attempt-timeout`, `switch-grace`, grace-повторы для вложенных пулов и эскалация частых cut'ов.
 - Единый бюджет соединения: `dial-timeout`/`dial-retry-limit` на группах больше не работают, бюджет задаёт туннель (`5` с, до `10` попыток). Вместо них у пула и каскада есть `attempt-timeout`.
 
@@ -95,7 +96,7 @@ mihomo -t -f config.yaml
 # все группы и узлы
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies
 
-# состояние одной группы: now, all, fixed (у select — только now), pool / active
+# состояние одной группы: now, all, fixed (у select — только now), nowReason / pool / active
 curl -H "Authorization: Bearer <secret>" http://127.0.0.1:9090/proxies/Proxy
 
 # выбрать узел в группе

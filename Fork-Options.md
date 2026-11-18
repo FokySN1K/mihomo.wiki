@@ -271,7 +271,7 @@ ProxyGroup: <name> ignores dial-timeout/dial-retry-limit, the tunnel applies its
 1. Разбор конфига: `mihomo -t -f config.yaml` — ошибки вроде `full-interval ... must be greater than or equal to interval` видны сразу.
 2. `GET /configs` — содержит `probe-concurrency` и `probe-order`.
 3. `GET /proxies/<name>`:
-   - у пула — `pool`, `poolSize`, `lastGood`, `recovering`, `suspicious`, `dataSilent`;
+   - у пула — `pool`, `poolSize`, `fixedActive`, `nowReason`, `lastGood`, `recovering`, `suspicious`, `dataSilent`;
    - у каскада — `active`, `lookahead`, `preferFirst`;
    - у `url-test`/`fallback`/пула/каскада — `fixed`: сохранённый ручной выбор; после перезапуска с `store-selected: true` он должен остаться тем же.
 4. Логи:

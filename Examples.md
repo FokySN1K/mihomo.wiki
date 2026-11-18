@@ -721,7 +721,7 @@ rules:
 ## 9. Примечания для GUI
 
 - JSON группы содержит `type` со значениями `Selector`, `URLTest`, `Fallback`, `LoadBalance`, `URLTestPool`, `Cascade`.
-- У `URLTestPool` дополнительно приходят `pool`, `poolSize`, `lastGood`, `recovering` и `suspicious`; у `Cascade` — `active`, `lookahead`, `preferFirst`, `attemptTimeout` и `switchGrace`.
+- У `URLTestPool` дополнительно приходят `pool`, `poolSize`, `fixedActive`, `nowReason`, `lastGood`, `recovering`, `suspicious` и `dataSilent`; у `Cascade` — `active`, `lookahead`, `preferFirst`, `attemptTimeout` и `switchGrace`.
 - Поле `fixed` есть у `url-test`, `fallback`, пула и каскада; у `select` его нет — выбранный узел приходит в `now`.
 - Клиент, который не знает новый тип, всё равно получает `now` и `all`, поэтому показывает группу как обычный список.
 - `load-balance` не поддерживает ручной выбор: в интерфейсах её элементы не переключаются.
